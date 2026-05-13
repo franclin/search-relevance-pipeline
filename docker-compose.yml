@@ -1,0 +1,48 @@
+version: '3.8'
+
+services:
+  localstack:
+    image: localstack/localstack:latest
+    container_name: localstack
+    ports:
+      - "4566:4566"  # S3 endpoint
+    environment:
+      - SERVICES=s3
+      - AWS_ACCESS_KEY_ID=test
+      - AWS_SECRET_ACCESS_KEY=test
+      - AWS_DEFAULT_REGION=us-east-1
+      - DATA_DIR=/tmp/localstack/data
+    volumes:
+      - ./localstack_data:/var/lib/localstack
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  trino:
+    image: trinodb/trino:latest
+    container_name: trino
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./trino_config:/etc/trino/catalog
+    environment:
+      - TRINO_LOG_LEVEL=INFO
+    depends_on:
+      - localstack
+
+  pipeline-runner:
+    build: .
+    container_name: pipeline-runner
+    volumes:
+      - ./data:/app/data
+      - ./output:/app/output
+    environment:
+      - USE_LOCALSTACK=true
+      - AWS_ENDPOINT_URL=http://localstack:4566
+    depends_on:
+      - localstack
+      - trino
+    command: >
+      sh -c "sleep 5 &&
+             python scripts/generate_queries.py &&
+             python scripts/upload_to_s3.py &&
+             python scripts/run_relevance_eval.py &&
+             python scripts/query_metrics.py"
